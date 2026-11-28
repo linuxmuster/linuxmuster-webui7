@@ -601,8 +601,7 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
                 for config in $scope.configs
                     if config.images.indexOf(image.name + '.qcow2') > -1
                             image.used_in.push(config.file.split('.').slice(-1)[0])
-
-            $scope.loadDrivers()
+            $scope.showImageDriverProfiles()
 
     $http.get('/api/lmn/linbo4/examples/config').then (resp) ->
         $scope.examples = resp.data
@@ -836,8 +835,7 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
         $scope.driversError = null
         $http.get('/api/lmn/linbo4/drivers/profiles').then (resp) ->
             $scope.driverProfiles = resp.data
-            for image in $scope.images or []
-                image.driver_profiles = (p.name for p in $scope.driverProfiles when p.image == image.name)
+            $scope.showImageDriverProfiles()
             $scope.inventoryError = null
             $http.get('/api/lmn/linbo4/drivers/inventory').then (resp) ->
                 $scope.inventory = resp.data
@@ -850,6 +848,14 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
             $scope.driverProfiles = []
             $scope.inventory = []
             $scope.driversError = err.data?.message or gettext('Driver profiles are not available.')
+
+    # Independent of /configs and /images, so an error there does not hide the drivers.
+    $scope.loadDrivers()
+
+    $scope.showImageDriverProfiles = () ->
+        # Images and driver profiles are loaded independently, whichever comes last fills the column.
+        for image in $scope.images or []
+            image.driver_profiles = (p.name for p in $scope.driverProfiles or [] when p.image == image.name)
 
     $scope.groupImages = (group) ->
         # Image names used by a LINBO group, to see if a matching profile is
@@ -886,16 +892,21 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
             profile.vendor = client.dmi.vendor or ''
             profile.product = client.dmi.product or ''
             profile.name = "#{profile.vendor}-#{profile.product}".toLowerCase()
-                .replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').replace(/[-.]+$/, '').substring(0, 100)
+                .replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').substring(0, 100).replace(/[-.]+$/, '')
         $scope.openDriverProfile(profile).then (result) ->
             return if not result
+            created = false
             $http.post('/api/lmn/linbo4/drivers/profiles', {name: result.name, vendor: result.vendor, product: result.product}).then () ->
+                created = true
                 if result.image
                     return $http.post("/api/lmn/linbo4/drivers/profiles/#{result.name}/image", {image: result.image})
             .then () ->
                 notify.success(gettext('Driver profile created'))
             .catch (err) ->
-                notify.error(gettext('Failed to save the driver profile'), err.data.message)
+                if created
+                    notify.error(gettext('Driver profile created, but the image assignment failed'), err.data.message)
+                else
+                    notify.error(gettext('Failed to save the driver profile'), err.data.message)
             .finally () ->
                 $scope.loadDrivers()
 
@@ -911,9 +922,11 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
             return if not result
             url = "/api/lmn/linbo4/drivers/profiles/#{profile.name}"
             promise = $q.when()
+            matchSaved = false
             if result.vendor != profile.matchConf.vendor or result.product != profile.matchConf.product
                 promise = promise.then () ->
-                    $http.post("#{url}/match", {vendor: result.vendor, product: result.product})
+                    $http.post("#{url}/match", {vendor: result.vendor, product: result.product}).then () ->
+                        matchSaved = true
             if (result.image or null) != (profile.image or null)
                 promise = promise.then () ->
                     if result.image
@@ -923,7 +936,10 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
             promise.then () ->
                 notify.success(gettext('Driver profile saved'))
             .catch (err) ->
-                notify.error(gettext('Failed to save the driver profile'), err.data.message)
+                if matchSaved
+                    notify.error(gettext('match.conf saved, but the image assignment failed'), err.data.message)
+                else
+                    notify.error(gettext('Failed to save the driver profile'), err.data.message)
             .finally () ->
                 $scope.loadDrivers()
 

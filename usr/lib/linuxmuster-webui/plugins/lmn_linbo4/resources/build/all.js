@@ -730,7 +730,7 @@
             }
           }
         }
-        return $scope.loadDrivers();
+        return $scope.showImageDriverProfiles();
       });
     });
     $http.get('/api/lmn/linbo4/examples/config').then(function(resp) {
@@ -1092,39 +1092,23 @@
     $scope.loadDrivers = function() {
       $scope.driversError = null;
       return $http.get('/api/lmn/linbo4/drivers/profiles').then(function(resp) {
-        var i, image, len, p, ref;
         $scope.driverProfiles = resp.data;
-        ref = $scope.images || [];
-        for (i = 0, len = ref.length; i < len; i++) {
-          image = ref[i];
-          image.driver_profiles = (function() {
-            var j, len1, ref1, results;
-            ref1 = $scope.driverProfiles;
-            results = [];
-            for (j = 0, len1 = ref1.length; j < len1; j++) {
-              p = ref1[j];
-              if (p.image === image.name) {
-                results.push(p.name);
-              }
-            }
-            return results;
-          })();
-        }
+        $scope.showImageDriverProfiles();
         $scope.inventoryError = null;
         return $http.get('/api/lmn/linbo4/drivers/inventory').then(function(resp) {
-          var c, j, len1, profile, ref1, results;
+          var c, i, len, profile, ref, results;
           $scope.inventory = resp.data;
-          ref1 = $scope.driverProfiles;
+          ref = $scope.driverProfiles;
           results = [];
-          for (j = 0, len1 = ref1.length; j < len1; j++) {
-            profile = ref1[j];
+          for (i = 0, len = ref.length; i < len; i++) {
+            profile = ref[i];
             results.push(profile.clients = (function() {
-              var k, len2, ref2, ref3, results1;
-              ref2 = $scope.inventory;
+              var j, len1, ref1, ref2, results1;
+              ref1 = $scope.inventory;
               results1 = [];
-              for (k = 0, len2 = ref2.length; k < len2; k++) {
-                c = ref2[k];
-                if (ref3 = profile.name, indexOf.call(c.profiles, ref3) >= 0) {
+              for (j = 0, len1 = ref1.length; j < len1; j++) {
+                c = ref1[j];
+                if (ref2 = profile.name, indexOf.call(c.profiles, ref2) >= 0) {
                   results1.push(c.hostname);
                 }
               }
@@ -1133,9 +1117,9 @@
           }
           return results;
         }).catch(function(err) {
-          var ref1;
+          var ref;
           $scope.inventory = [];
-          return $scope.inventoryError = ((ref1 = err.data) != null ? ref1.message : void 0) || gettext('The hardware inventory is not available.');
+          return $scope.inventoryError = ((ref = err.data) != null ? ref.message : void 0) || gettext('The hardware inventory is not available.');
         });
       }, function(err) {
         var ref;
@@ -1143,6 +1127,30 @@
         $scope.inventory = [];
         return $scope.driversError = ((ref = err.data) != null ? ref.message : void 0) || gettext('Driver profiles are not available.');
       });
+    };
+    // Independent of /configs and /images, so an error there does not hide the drivers.
+    $scope.loadDrivers();
+    $scope.showImageDriverProfiles = function() {
+      var i, image, len, p, ref, results;
+      ref = $scope.images || [];
+      // Images and driver profiles are loaded independently, whichever comes last fills the column.
+      results = [];
+      for (i = 0, len = ref.length; i < len; i++) {
+        image = ref[i];
+        results.push(image.driver_profiles = (function() {
+          var j, len1, ref1, results1;
+          ref1 = $scope.driverProfiles || [];
+          results1 = [];
+          for (j = 0, len1 = ref1.length; j < len1; j++) {
+            p = ref1[j];
+            if (p.image === image.name) {
+              results1.push(p.name);
+            }
+          }
+          return results1;
+        })());
+      }
+      return results;
     };
     $scope.groupImages = function(group) {
       var config, i, image, len, ref;
@@ -1222,17 +1230,20 @@
       if (client != null ? client.dmi : void 0) {
         profile.vendor = client.dmi.vendor || '';
         profile.product = client.dmi.product || '';
-        profile.name = `${profile.vendor}-${profile.product}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').replace(/[-.]+$/, '').substring(0, 100);
+        profile.name = `${profile.vendor}-${profile.product}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').substring(0, 100).replace(/[-.]+$/, '');
       }
       return $scope.openDriverProfile(profile).then(function(result) {
+        var created;
         if (!result) {
           return;
         }
+        created = false;
         return $http.post('/api/lmn/linbo4/drivers/profiles', {
           name: result.name,
           vendor: result.vendor,
           product: result.product
         }).then(function() {
+          created = true;
           if (result.image) {
             return $http.post(`/api/lmn/linbo4/drivers/profiles/${result.name}/image`, {
               image: result.image
@@ -1241,7 +1252,11 @@
         }).then(function() {
           return notify.success(gettext('Driver profile created'));
         }).catch(function(err) {
-          return notify.error(gettext('Failed to save the driver profile'), err.data.message);
+          if (created) {
+            return notify.error(gettext('Driver profile created, but the image assignment failed'), err.data.message);
+          } else {
+            return notify.error(gettext('Failed to save the driver profile'), err.data.message);
+          }
         }).finally(function() {
           return $scope.loadDrivers();
         });
@@ -1257,17 +1272,20 @@
         image: profile.image
       };
       return $scope.openDriverProfile(edited).then(function(result) {
-        var promise, url;
+        var matchSaved, promise, url;
         if (!result) {
           return;
         }
         url = `/api/lmn/linbo4/drivers/profiles/${profile.name}`;
         promise = $q.when();
+        matchSaved = false;
         if (result.vendor !== profile.matchConf.vendor || result.product !== profile.matchConf.product) {
           promise = promise.then(function() {
             return $http.post(`${url}/match`, {
               vendor: result.vendor,
               product: result.product
+            }).then(function() {
+              return matchSaved = true;
             });
           });
         }
@@ -1285,7 +1303,11 @@
         return promise.then(function() {
           return notify.success(gettext('Driver profile saved'));
         }).catch(function(err) {
-          return notify.error(gettext('Failed to save the driver profile'), err.data.message);
+          if (matchSaved) {
+            return notify.error(gettext('match.conf saved, but the image assignment failed'), err.data.message);
+          } else {
+            return notify.error(gettext('Failed to save the driver profile'), err.data.message);
+          }
         }).finally(function() {
           return $scope.loadDrivers();
         });

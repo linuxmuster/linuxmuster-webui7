@@ -876,7 +876,9 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
             resolve:
                 profile: () -> profile
                 imageNames: () -> $scope.driverImageNames()
-        ).result
+        ).result.catch () ->
+            # Closed without saving
+            return null
 
     $scope.createDriverProfile = (client) ->
         profile = {isNew: true, name: '', vendor: '', product: '', image: null}
@@ -886,6 +888,7 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
             profile.name = "#{profile.vendor}-#{profile.product}".toLowerCase()
                 .replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').replace(/[-.]+$/, '').substring(0, 100)
         $scope.openDriverProfile(profile).then (result) ->
+            return if not result
             $http.post('/api/lmn/linbo4/drivers/profiles', {name: result.name, vendor: result.vendor, product: result.product}).then () ->
                 if result.image
                     return $http.post("/api/lmn/linbo4/drivers/profiles/#{result.name}/image", {image: result.image})
@@ -905,6 +908,7 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
             image: profile.image,
         }
         $scope.openDriverProfile(edited).then (result) ->
+            return if not result
             url = "/api/lmn/linbo4/drivers/profiles/#{profile.name}"
             promise = $q.when()
             if result.vendor != profile.matchConf.vendor or result.product != profile.matchConf.product

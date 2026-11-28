@@ -1205,7 +1205,10 @@
             return $scope.driverImageNames();
           }
         }
-      }).result;
+      }).result.catch(function() {
+        // Closed without saving
+        return null;
+      });
     };
     $scope.createDriverProfile = function(client) {
       var profile;
@@ -1222,6 +1225,9 @@
         profile.name = `${profile.vendor}-${profile.product}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').replace(/[-.]+$/, '').substring(0, 100);
       }
       return $scope.openDriverProfile(profile).then(function(result) {
+        if (!result) {
+          return;
+        }
         return $http.post('/api/lmn/linbo4/drivers/profiles', {
           name: result.name,
           vendor: result.vendor,
@@ -1252,6 +1258,9 @@
       };
       return $scope.openDriverProfile(edited).then(function(result) {
         var promise, url;
+        if (!result) {
+          return;
+        }
         url = `/api/lmn/linbo4/drivers/profiles/${profile.name}`;
         promise = $q.when();
         if (result.vendor !== profile.matchConf.vendor || result.product !== profile.matchConf.product) {

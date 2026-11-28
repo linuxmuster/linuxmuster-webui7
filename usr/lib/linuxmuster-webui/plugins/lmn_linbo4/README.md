@@ -38,6 +38,7 @@ Declared in `main.py`, all `default: False`:
 | `lm:linbo:images` | read/write images, backups, diff and VDI settings |
 | `lm:linbo:examples` | read the example files under `/srv/linbo/examples` |
 | `lm:linbo:icons` | read/write the LINBO icons |
+| `lm:linbo:drivers` | read/write the Windows driver profiles and read the clients' hardware inventory |
 
 ---
 
@@ -68,6 +69,31 @@ Mounted under `/api/lmn/`.
 | `DELETE /linbo4/deleteDiffImage/<image>` | `lm:linbo:images` | Delete an image's differential image |
 | `GET /linbo4/restart-services` | `lm:linbo:configs` | Restart the torrent and multicast services |
 | `GET /lmn/download/linbo.iso` | — (page) | Download `/srv/linbo/linbo.iso` |
+| `GET /linbo4/drivers/profiles` | `lm:linbo:drivers` | List the driver profiles with their `match.conf` and assigned image |
+| `POST /linbo4/drivers/profiles` | `lm:linbo:drivers` | Create a driver profile (`name`, `vendor`, `product`) |
+| `POST /linbo4/drivers/profiles/<name>/match` | `lm:linbo:drivers` | Replace a profile's `match.conf` (`vendor`, `product`) |
+| `POST /linbo4/drivers/profiles/<name>/image` | `lm:linbo:drivers` | Assign a profile to an image (`image.conf`) |
+| `DELETE /linbo4/drivers/profiles/<name>/image` | `lm:linbo:drivers` | Remove a profile's image assignment |
+| `DELETE /linbo4/drivers/profiles/<name>` | `lm:linbo:drivers` | Delete a profile directory, driver payload included |
+| `GET /linbo4/drivers/inventory` | `lm:linbo:drivers` | Hardware inventory of the active school's clients, with the matching profiles |
+
+---
+
+## Windows driver profiles
+
+The tabs *Driver profiles* and *Hardware inventory* use the `/v1/linbo/drivers`
+routes of linuxmuster-api through the session's `LmnapiClient`. The webui does
+not read or write `/srv/linbo/drivers` itself: linuxmuster-tools validates the
+profiles, writes `match.conf` and `image.conf` and regenerates the
+`<image>.driverpostsync` files.
+
+- Profiles are server-wide, not school-scoped: a change applies to every school.
+- The hardware inventory only lists the clients of the active school.
+- The match shown in the inventory mirrors `linbo_driverpostsync`: the vendor
+  must be equal, the product must contain the configured value (both
+  case-sensitive), and `*` matches anything.
+- The driver payload (INF files) is copied into the profile directory on the
+  server; the webui does not upload it.
 
 ---
 
@@ -75,5 +101,6 @@ Mounted under `/api/lmn/`.
 
 - Ajenti `core`, `filesystem`, `lmn_common` and `lmn_devices` (dependencies in `plugin.yml`).
 - `linuxmuster-tools` (`linuxmusterTools.lmnfile`, `linuxmusterTools.linbo`, `linuxmusterTools.common.checks`).
+- `linuxmuster-api` with the `/v1/linbo/drivers` routes for the driver profiles.
 - The LINBO tree under `/srv/linbo` (configs, `examples/`, `icons/`, `boot/grub`, `linbo.iso`).
 - The `angular-bootstrap-colorpicker` vendor library (bundled under `resources/vendor`).

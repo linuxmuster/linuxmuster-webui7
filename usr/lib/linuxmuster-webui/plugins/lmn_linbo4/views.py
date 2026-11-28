@@ -8,8 +8,15 @@ from aj.api.endpoint import endpoint, EndpointError, EndpointReturn
 from linuxmusterTools.lmnfile import LMNFile
 from linuxmusterTools.linbo import LinboImageManager, restart_image_services
 from linuxmusterTools.common.checks import NameChecker
+from aj.plugins.lmn_common.api import LMNAPI_UNAVAILABLE_MESSAGE
+from aj.plugins.lmn_common import lmnapi_client
+from aj.plugins.lmn_linbo4.drivers import match_inventory
 
 name_checker = NameChecker()
+
+# Only used to build the linuxmuster-api path: linuxmuster-tools does the
+# real validation of profile names.
+DRIVER_PROFILE = r'(?P<name>[a-zA-Z0-9][a-zA-Z0-9._\-]*)'
 
 @component(HttpPlugin)
 class Handler(HttpPlugin):
@@ -310,3 +317,159 @@ class Handler(HttpPlugin):
             return True
         except Exception as e:
             raise EndpointError(None, message=str(e))
+
+    def _lmnapi(self, method, *args):
+        """
+        Call a method of the session's linuxmuster-api client and translate
+        its errors for the frontend.
+        """
+
+        try:
+            return getattr(self.context.lmnapi_client, method)(*args)
+        except (AttributeError, lmnapi_client.LmnapiUnavailable):
+            raise EndpointError(None, message=LMNAPI_UNAVAILABLE_MESSAGE)
+        except lmnapi_client.LmnapiError as e:
+            raise EndpointError(None, message=str(e))
+
+    @get(r'/api/lmn/linbo4/drivers/profiles')
+    @authorize('lm:linbo:drivers')
+    @endpoint(api=True)
+    def handle_api_list_driver_profiles(self, http_context):
+        """
+        List the Windows driver profiles of /srv/linbo/drivers with their
+        match.conf and the image they are assigned to.
+
+        :param http_context: HttpContext
+        :type http_context: HttpContext
+        :return: [{'name', 'matchConf': {'vendor', 'product'}, 'image', 'error'}, ...]
+        :rtype: list
+        """
+
+        profiles = self._lmnapi('list_driver_profiles')
+        for profile in profiles:
+            profile['image'] = None
+            profile['error'] = None
+            try:
+                profile['image'] = self.context.lmnapi_client.get_driver_profile_image(profile['name'])
+            except lmnapi_client.LmnapiError as e:
+                # A broken image.conf must not hide the other profiles.
+                profile['error'] = str(e)
+            except lmnapi_client.LmnapiUnavailable:
+                raise EndpointError(None, message=LMNAPI_UNAVAILABLE_MESSAGE)
+        return profiles
+
+    @post(r'/api/lmn/linbo4/drivers/profiles')
+    @authorize('lm:linbo:drivers')
+    @endpoint(api=True)
+    def handle_api_create_driver_profile(self, http_context):
+        """
+        Create a driver profile with one DMI match.
+
+        :param http_context: HttpContext
+        :type http_context: HttpContext
+        :return: {'name', 'matchConf'}
+        :rtype: dict
+        """
+
+        data = http_context.json_body()
+        return self._lmnapi(
+            'create_driver_profile',
+            data.get('name', ''),
+            data.get('vendor', ''),
+            data.get('product', ''),
+        )
+
+    @post(r'/api/lmn/linbo4/drivers/profiles/' + DRIVER_PROFILE + r'/match')
+    @authorize('lm:linbo:drivers')
+    @endpoint(api=True)
+    def handle_api_update_driver_profile_match(self, http_context, name=None):
+        """
+        Replace the match.conf of a driver profile.
+
+        :param http_context: HttpContext
+        :type http_context: HttpContext
+        :param name: Name of the driver profile
+        :type name: string
+        :return: {'name', 'matchConf'}
+        :rtype: dict
+        """
+
+        data = http_context.json_body()
+        return self._lmnapi(
+            'update_driver_profile_match',
+            name,
+            data.get('vendor', ''),
+            data.get('product', ''),
+        )
+
+    @post(r'/api/lmn/linbo4/drivers/profiles/' + DRIVER_PROFILE + r'/image')
+    @authorize('lm:linbo:drivers')
+    @endpoint(api=True)
+    def handle_api_assign_driver_profile_image(self, http_context, name=None):
+        """
+        Assign a driver profile to an image (image.conf). linuxmuster-tools
+        regenerates the <image>.driverpostsync files.
+
+        :param http_context: HttpContext
+        :type http_context: HttpContext
+        :param name: Name of the driver profile
+        :type name: string
+        :return: {'profile', 'image'}
+        :rtype: dict
+        """
+
+        image = http_context.json_body().get('image', '')
+        return self._lmnapi('assign_driver_profile_image', name, image)
+
+    @delete(r'/api/lmn/linbo4/drivers/profiles/' + DRIVER_PROFILE + r'/image')
+    @authorize('lm:linbo:drivers')
+    @endpoint(api=True)
+    def handle_api_unassign_driver_profile_image(self, http_context, name=None):
+        """
+        Remove the image assignment of a driver profile.
+
+        :param http_context: HttpContext
+        :type http_context: HttpContext
+        :param name: Name of the driver profile
+        :type name: string
+        :return: {'profile', 'image'}
+        :rtype: dict
+        """
+
+        return self._lmnapi('unassign_driver_profile_image', name)
+
+    @delete(r'/api/lmn/linbo4/drivers/profiles/' + DRIVER_PROFILE)
+    @authorize('lm:linbo:drivers')
+    @endpoint(api=True)
+    def handle_api_delete_driver_profile(self, http_context, name=None):
+        """
+        Delete a driver profile directory, driver payload included.
+
+        :param http_context: HttpContext
+        :type http_context: HttpContext
+        :param name: Name of the driver profile
+        :type name: string
+        :return: {'deleted', 'name'}
+        :rtype: dict
+        """
+
+        return self._lmnapi('delete_driver_profile', name)
+
+    @get(r'/api/lmn/linbo4/drivers/inventory')
+    @authorize('lm:linbo:drivers')
+    @endpoint(api=True)
+    def handle_api_driver_inventory(self, http_context):
+        """
+        List the hardware inventory of the clients of the active school, and
+        for each client the driver profiles matching its model.
+
+        :param http_context: HttpContext
+        :type http_context: HttpContext
+        :return: [{'hostname', 'room', 'group', 'dmi', 'capturedAt', 'profiles', ...}, ...]
+        :rtype: list
+        """
+
+        school = self.context.schoolmgr.school
+        inventory = self._lmnapi('list_driver_inventory', school)
+        profiles = self._lmnapi('list_driver_profiles')
+        return match_inventory(inventory, profiles)

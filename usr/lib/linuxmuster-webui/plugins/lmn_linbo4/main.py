@@ -45,4 +45,9 @@ class Permissions (PermissionProvider):
                 'name': _('Read/write icons'),
                 'default': False,
             },
+            {
+                'id': 'lm:linbo:drivers',
+                'name': _('Read/write Windows driver profiles'),
+                'default': False,
+            },
         ]

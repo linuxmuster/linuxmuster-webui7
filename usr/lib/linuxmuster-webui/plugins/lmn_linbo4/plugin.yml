@@ -22,4 +22,5 @@ resources:
     - 'resources/partial/apply.modal.html'
     - 'resources/partial/partition.modal.html'
     - 'resources/partial/accept.modal.html'
+    - 'resources/partial/driver.modal.html'
     - 'ng:lmn.linbo4'

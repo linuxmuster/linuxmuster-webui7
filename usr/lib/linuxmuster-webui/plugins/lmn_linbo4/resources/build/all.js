@@ -104,6 +104,28 @@
     };
   });
 
+  angular.module('lmn.linbo4').controller('LMLINBO4DriverModalController', function($scope, $uibModalInstance, profile, imageNames) {
+    // Only a hint for the form: linuxmuster-tools validates the profile.
+    $scope.namePattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
+    $scope.profile = profile;
+    $scope.imageNames = imageNames;
+    $scope.canSave = function() {
+      var name, product, vendor;
+      name = $scope.profile.name || '';
+      vendor = ($scope.profile.vendor || '').trim();
+      product = ($scope.profile.product || '').trim();
+      return $scope.namePattern.test(name) && vendor !== '' && product !== '';
+    };
+    $scope.save = function() {
+      if ($scope.canSave()) {
+        return $uibModalInstance.close($scope.profile);
+      }
+    };
+    return $scope.close = function() {
+      return $uibModalInstance.dismiss();
+    };
+  });
+
   angular.module('lmn.linbo4').controller('LMLINBO4ImageModalController', function($scope, $uibModal, $uibModalInstance, $http, gettext, filesystem, messagebox, image, images) {
     var x;
     $scope.image = image;
@@ -662,7 +684,7 @@
   angular.module('lmn.linbo4').controller('LMLINBO4Controller', function($q, $scope, $http, $uibModal, $log, $route, $location, gettext, notify, pageTitle, tasks, messagebox, validation, toaster, identity) {
     var tag;
     pageTitle.set(gettext('LINBO 4'));
-    $scope.tabs = ['groups', 'images'];
+    $scope.tabs = ['groups', 'images', 'drivers', 'inventory'];
     $scope.config_change = false;
     tag = $location.$$url.split("#")[1];
     if (tag && indexOf.call($scope.tabs, tag) >= 0) {
@@ -687,10 +709,9 @@
         }
       }
       return $http.get('/api/lmn/linbo4/images').then(function(resp) {
-        var backup, config, date, image, j, len1, ref1, ref2, results;
+        var backup, config, date, image, j, k, len1, len2, ref1, ref2, ref3;
         $scope.images = resp.data;
         ref1 = $scope.images;
-        results = [];
         for (j = 0, len1 = ref1.length; j < len1; j++) {
           image = ref1[j];
           image.backups_list = [];
@@ -701,22 +722,15 @@
             image.backups_list.push(backup);
           }
           image.used_in = [];
-          results.push((function() {
-            var k, len2, ref3, results1;
-            ref3 = $scope.configs;
-            results1 = [];
-            for (k = 0, len2 = ref3.length; k < len2; k++) {
-              config = ref3[k];
-              if (config.images.indexOf(image.name + '.qcow2') > -1) {
-                results1.push(image.used_in.push(config.file.split('.').slice(-1)[0]));
-              } else {
-                results1.push(void 0);
-              }
+          ref3 = $scope.configs;
+          for (k = 0, len2 = ref3.length; k < len2; k++) {
+            config = ref3[k];
+            if (config.images.indexOf(image.name + '.qcow2') > -1) {
+              image.used_in.push(config.file.split('.').slice(-1)[0]);
             }
-            return results1;
-          })());
+          }
         }
-        return results;
+        return $scope.loadDrivers();
       });
     });
     $http.get('/api/lmn/linbo4/examples/config').then(function(resp) {
@@ -1071,8 +1085,227 @@
         }
       });
     };
-    return $scope.downloadIso = function() {
+    $scope.downloadIso = function() {
       return location.href = '/lmn/download/linbo.iso';
+    };
+    // Windows driver profiles, through linuxmuster-api (/v1/linbo/drivers)
+    $scope.loadDrivers = function() {
+      $scope.driversError = null;
+      return $http.get('/api/lmn/linbo4/drivers/profiles').then(function(resp) {
+        var i, image, len, p, ref;
+        $scope.driverProfiles = resp.data;
+        ref = $scope.images || [];
+        for (i = 0, len = ref.length; i < len; i++) {
+          image = ref[i];
+          image.driver_profiles = (function() {
+            var j, len1, ref1, results;
+            ref1 = $scope.driverProfiles;
+            results = [];
+            for (j = 0, len1 = ref1.length; j < len1; j++) {
+              p = ref1[j];
+              if (p.image === image.name) {
+                results.push(p.name);
+              }
+            }
+            return results;
+          })();
+        }
+        $scope.inventoryError = null;
+        return $http.get('/api/lmn/linbo4/drivers/inventory').then(function(resp) {
+          var c, j, len1, profile, ref1, results;
+          $scope.inventory = resp.data;
+          ref1 = $scope.driverProfiles;
+          results = [];
+          for (j = 0, len1 = ref1.length; j < len1; j++) {
+            profile = ref1[j];
+            results.push(profile.clients = (function() {
+              var k, len2, ref2, ref3, results1;
+              ref2 = $scope.inventory;
+              results1 = [];
+              for (k = 0, len2 = ref2.length; k < len2; k++) {
+                c = ref2[k];
+                if (ref3 = profile.name, indexOf.call(c.profiles, ref3) >= 0) {
+                  results1.push(c.hostname);
+                }
+              }
+              return results1;
+            })());
+          }
+          return results;
+        }).catch(function(err) {
+          var ref1;
+          $scope.inventory = [];
+          return $scope.inventoryError = ((ref1 = err.data) != null ? ref1.message : void 0) || gettext('The hardware inventory is not available.');
+        });
+      }, function(err) {
+        var ref;
+        $scope.driverProfiles = [];
+        $scope.inventory = [];
+        return $scope.driversError = ((ref = err.data) != null ? ref.message : void 0) || gettext('Driver profiles are not available.');
+      });
+    };
+    $scope.groupImages = function(group) {
+      var config, i, image, len, ref;
+      ref = $scope.configs || [];
+      // Image names used by a LINBO group, to see if a matching profile is
+      // really deployed on a client of this group.
+      for (i = 0, len = ref.length; i < len; i++) {
+        config = ref[i];
+        if (config.file === `start.conf.${group}`) {
+          return (function() {
+            var j, len1, ref1, results;
+            ref1 = config.images;
+            results = [];
+            for (j = 0, len1 = ref1.length; j < len1; j++) {
+              image = ref1[j];
+              results.push(image.replace(/\.(qcow2|cloop)$/, ''));
+            }
+            return results;
+          })();
+        }
+      }
+      return [];
+    };
+    $scope.isDeployed = function(profileName, client) {
+      var i, len, profile, ref, ref1;
+      ref = $scope.driverProfiles || [];
+      for (i = 0, len = ref.length; i < len; i++) {
+        profile = ref[i];
+        if (profile.name === profileName) {
+          return (profile.image != null) && (ref1 = profile.image, indexOf.call($scope.groupImages(client.group), ref1) >= 0);
+        }
+      }
+      return false;
+    };
+    $scope.driverImageNames = function() {
+      var image;
+      return (function() {
+        var i, len, ref, results;
+        ref = $scope.images || [];
+        results = [];
+        for (i = 0, len = ref.length; i < len; i++) {
+          image = ref[i];
+          if (image.name.indexOf('.') === -1) {
+            // linuxmuster-tools only accepts image names without dot.
+            results.push(image.name);
+          }
+        }
+        return results;
+      })();
+    };
+    $scope.openDriverProfile = function(profile) {
+      return $uibModal.open({
+        templateUrl: '/lmn_linbo4:resources/partial/driver.modal.html',
+        controller: 'LMLINBO4DriverModalController',
+        resolve: {
+          profile: function() {
+            return profile;
+          },
+          imageNames: function() {
+            return $scope.driverImageNames();
+          }
+        }
+      }).result;
+    };
+    $scope.createDriverProfile = function(client) {
+      var profile;
+      profile = {
+        isNew: true,
+        name: '',
+        vendor: '',
+        product: '',
+        image: null
+      };
+      if (client != null ? client.dmi : void 0) {
+        profile.vendor = client.dmi.vendor || '';
+        profile.product = client.dmi.product || '';
+        profile.name = `${profile.vendor}-${profile.product}`.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').replace(/[-.]+$/, '').substring(0, 100);
+      }
+      return $scope.openDriverProfile(profile).then(function(result) {
+        return $http.post('/api/lmn/linbo4/drivers/profiles', {
+          name: result.name,
+          vendor: result.vendor,
+          product: result.product
+        }).then(function() {
+          if (result.image) {
+            return $http.post(`/api/lmn/linbo4/drivers/profiles/${result.name}/image`, {
+              image: result.image
+            });
+          }
+        }).then(function() {
+          return notify.success(gettext('Driver profile created'));
+        }).catch(function(err) {
+          return notify.error(gettext('Failed to save the driver profile'), err.data.message);
+        }).finally(function() {
+          return $scope.loadDrivers();
+        });
+      });
+    };
+    $scope.editDriverProfile = function(profile) {
+      var edited;
+      edited = {
+        isNew: false,
+        name: profile.name,
+        vendor: profile.matchConf.vendor,
+        product: profile.matchConf.product,
+        image: profile.image
+      };
+      return $scope.openDriverProfile(edited).then(function(result) {
+        var promise, url;
+        url = `/api/lmn/linbo4/drivers/profiles/${profile.name}`;
+        promise = $q.when();
+        if (result.vendor !== profile.matchConf.vendor || result.product !== profile.matchConf.product) {
+          promise = promise.then(function() {
+            return $http.post(`${url}/match`, {
+              vendor: result.vendor,
+              product: result.product
+            });
+          });
+        }
+        if ((result.image || null) !== (profile.image || null)) {
+          promise = promise.then(function() {
+            if (result.image) {
+              return $http.post(`${url}/image`, {
+                image: result.image
+              });
+            } else {
+              return $http.delete(`${url}/image`);
+            }
+          });
+        }
+        return promise.then(function() {
+          return notify.success(gettext('Driver profile saved'));
+        }).catch(function(err) {
+          return notify.error(gettext('Failed to save the driver profile'), err.data.message);
+        }).finally(function() {
+          return $scope.loadDrivers();
+        });
+      });
+    };
+    $scope.unassignDriverProfile = function(profile) {
+      return $http.delete(`/api/lmn/linbo4/drivers/profiles/${profile.name}/image`).then(function() {
+        return notify.success(gettext('Image assignment removed'));
+      }).catch(function(err) {
+        return notify.error(gettext('Failed to remove the image assignment'), err.data.message);
+      }).finally(function() {
+        return $scope.loadDrivers();
+      });
+    };
+    return $scope.deleteDriverProfile = function(profile) {
+      return messagebox.show({
+        title: `Delete the driver profile '${profile.name}' ?`,
+        text: `This deletes the whole directory /srv/linbo/drivers/${profile.name}, with the drivers in it. There is no undo. The profile is used by every school of this server.`,
+        positive: 'Delete',
+        negative: 'Cancel'
+      }).then(function() {
+        return $http.delete(`/api/lmn/linbo4/drivers/profiles/${profile.name}`).then(function() {
+          return notify.success(gettext('Driver profile deleted'));
+        }).catch(function(err) {
+          return notify.error(gettext('Failed to delete the driver profile'), err.data.message);
+        }).finally(function() {
+          return $scope.loadDrivers();
+        });
+      });
     };
   });
 

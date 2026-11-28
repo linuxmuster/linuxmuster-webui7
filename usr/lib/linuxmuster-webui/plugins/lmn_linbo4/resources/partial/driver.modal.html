@@ -1,0 +1,39 @@
+<div class="modal-header">
+    <h4 ng:show="profile.isNew" translate>New driver profile</h4>
+    <h4 ng:show="!profile.isNew"><span translate>Driver profile</span> {{profile.name}}</h4>
+</div>
+<div class="modal-body">
+    <div class="alert alert-warning" translate>
+        Driver profiles are shared by all schools of this server: a change applies to every school.
+    </div>
+    <form name="driverForm">
+        <div class="form-group" ng:show="profile.isNew">
+            <label translate>Name</label>
+            <input type="text" class="form-control" ng:model="profile.name" ng:pattern="namePattern" maxlength="100" />
+            <p class="help-block" translate>Letters, digits, dot, dash and underscore, starting with a letter or a digit.</p>
+        </div>
+        <h5><b>match.conf</b></h5>
+        <div class="form-group">
+            <label translate>Vendor</label>
+            <input type="text" class="form-control" ng:model="profile.vendor" />
+            <p class="help-block" translate>Must be equal to the vendor of the client (case-sensitive), or * for any vendor.</p>
+        </div>
+        <div class="form-group">
+            <label translate>Product</label>
+            <input type="text" class="form-control" ng:model="profile.product" />
+            <p class="help-block" translate>The product of the client must contain this value (case-sensitive), or * for any product.</p>
+        </div>
+        <h5><b>image.conf</b></h5>
+        <div class="form-group">
+            <label translate>Image</label>
+            <select class="form-control" ng:model="profile.image" ng:options="name as name for name in imageNames">
+                <option value="" translate>No image</option>
+            </select>
+            <p class="help-block" translate>The drivers of this profile are installed after a sync of this image on matching clients.</p>
+        </div>
+    </form>
+</div>
+<div class="modal-footer">
+    <a class="btn btn-default btn-flat" ng:click="save()" ng:disabled="!canSave()" translate>Save</a>
+    <a class="btn btn-default btn-flat" ng:click="close()" translate>Close</a>
+</div>

@@ -32,7 +32,7 @@ def profile_matches(match, dmi):
     if not vendor or not product:
         return False
 
-    if vendor != '*' and vendor != client_vendor:
+    if vendor not in ('*', client_vendor):
         return False
 
     return product == '*' or product in client_product

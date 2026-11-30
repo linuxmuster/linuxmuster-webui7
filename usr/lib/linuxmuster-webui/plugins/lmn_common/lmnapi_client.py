@@ -4,8 +4,18 @@ Minimal HTTP client to call linuxmuster-api from the webui
 
 import logging
 import requests
+from urllib.parse import quote
 
 from .api import lmnapi_host, lmnapi_port
+
+
+def _path(segment):
+    """
+    Quote a value used as one path segment, so that a name like '../x' can
+    not reach another linuxmuster-api route.
+    """
+
+    return quote(str(segment), safe='')
 
 
 class LmnapiUnavailable(Exception):
@@ -209,6 +219,80 @@ class LmnapiClient:
         """
 
         self._request('POST', f'/v1/printers/{printer}/quit')
+
+    def list_driver_inventory(self, school):
+        """
+        Call GET /v1/linbo/drivers/inventory to list the DMI vendor, product
+        and version LINBO clients of a school reported.
+
+        `school` is required, see add_management_group_members. The API forces
+        a school-administrator to their own school.
+
+        :return: [{'hostname', 'school', 'room', 'group', 'mac', 'ip',
+                   'capturedAt', 'dmi': {'vendor', 'product', 'version'} or None}, ...]
+        """
+
+        return self._request('GET', '/v1/linbo/drivers/inventory', params={'school': school}, timeout=30)
+
+    def list_driver_profiles(self):
+        """
+        Call GET /v1/linbo/drivers/profiles. Driver profiles are not
+        school-scoped: /srv/linbo/drivers holds one set for the whole server.
+
+        :return: [{'name', 'matchConf': {'vendor', 'product'}}, ...]
+        """
+
+        return self._request('GET', '/v1/linbo/drivers/profiles')
+
+    def create_driver_profile(self, name, vendor, product):
+        """
+        Call POST /v1/linbo/drivers/profiles to create a profile with one DMI
+        match. linuxmuster-tools validates the name and the match.
+        """
+
+        return self._request('POST', '/v1/linbo/drivers/profiles', json={'name': name, 'vendor': vendor, 'product': product})
+
+    def update_driver_profile_match(self, name, vendor, product):
+        """
+        Call PUT /v1/linbo/drivers/profiles/{name}/match to replace the
+        profile's match.conf.
+        """
+
+        return self._request('PUT', f'/v1/linbo/drivers/profiles/{_path(name)}/match', json={'vendor': vendor, 'product': product})
+
+    def delete_driver_profile(self, name):
+        """
+        Call DELETE /v1/linbo/drivers/profiles/{name}. This removes the whole
+        profile directory, driver payload included, and has no undo.
+        """
+
+        return self._request('DELETE', f'/v1/linbo/drivers/profiles/{_path(name)}')
+
+    def get_driver_profile_image(self, name):
+        """
+        Call GET /v1/linbo/drivers/profiles/{name}/image.
+
+        :return: The image the profile is assigned to, or None
+        """
+
+        return self._request('GET', f'/v1/linbo/drivers/profiles/{_path(name)}/image')['image']
+
+    def assign_driver_profile_image(self, name, image):
+        """
+        Call PUT /v1/linbo/drivers/profiles/{name}/image. linuxmuster-tools
+        writes image.conf and regenerates the <image>.driverpostsync of every
+        affected image.
+        """
+
+        return self._request('PUT', f'/v1/linbo/drivers/profiles/{_path(name)}/image', json={'image': image}, timeout=30)
+
+    def unassign_driver_profile_image(self, name):
+        """
+        Call DELETE /v1/linbo/drivers/profiles/{name}/image, see
+        assign_driver_profile_image.
+        """
+
+        return self._request('DELETE', f'/v1/linbo/drivers/profiles/{_path(name)}/image', timeout=30)
 
     def _request(self, method, path, timeout=10, **kwargs):
         if not self.token:

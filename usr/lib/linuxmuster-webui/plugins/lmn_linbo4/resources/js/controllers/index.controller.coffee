@@ -73,6 +73,25 @@ angular.module('lmn.linbo4').controller 'LMLINBO4BackupsModalController', ($scop
     $scope.close = () ->
         $uibModalInstance.dismiss()
 
+angular.module('lmn.linbo4').controller 'LMLINBO4DriverModalController', ($scope, $uibModalInstance, profile, imageNames) ->
+    # Only a hint for the form: linuxmuster-tools validates the profile.
+    $scope.namePattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
+    $scope.profile = profile
+    $scope.imageNames = imageNames
+
+    $scope.canSave = () ->
+        name = $scope.profile.name or ''
+        vendor = ($scope.profile.vendor or '').trim()
+        product = ($scope.profile.product or '').trim()
+        return $scope.namePattern.test(name) and vendor != '' and product != ''
+
+    $scope.save = () ->
+        if $scope.canSave()
+            $uibModalInstance.close($scope.profile)
+
+    $scope.close = () ->
+        $uibModalInstance.dismiss()
+
 angular.module('lmn.linbo4').controller 'LMLINBO4ImageModalController', ($scope, $uibModal, $uibModalInstance, $http, gettext, filesystem, messagebox, image, images) ->
     $scope.image = image
     console.log(image)
@@ -548,7 +567,7 @@ angular.module('lmn.linbo4').controller 'LMLINBO4ConfigModalController', ($scope
 angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http, $uibModal, $log, $route, $location, gettext, notify, pageTitle, tasks, messagebox, validation, toaster, identity) ->
     pageTitle.set(gettext('LINBO 4'))
 
-    $scope.tabs = ['groups', 'images']
+    $scope.tabs = ['groups', 'images', 'drivers', 'inventory']
     $scope.config_change = false
 
     tag = $location.$$url.split("#")[1]
@@ -582,6 +601,7 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
                 for config in $scope.configs
                     if config.images.indexOf(image.name + '.qcow2') > -1
                             image.used_in.push(config.file.split('.').slice(-1)[0])
+            $scope.showImageDriverProfiles()
 
     $http.get('/api/lmn/linbo4/examples/config').then (resp) ->
         $scope.examples = resp.data
@@ -808,3 +828,138 @@ angular.module('lmn.linbo4').controller 'LMLINBO4Controller', ($q, $scope, $http
 
     $scope.downloadIso = () ->
         location.href = '/lmn/download/linbo.iso'
+
+    # Windows driver profiles, through linuxmuster-api (/v1/linbo/drivers)
+
+    $scope.loadDrivers = () ->
+        $scope.driversError = null
+        $http.get('/api/lmn/linbo4/drivers/profiles').then (resp) ->
+            $scope.driverProfiles = resp.data
+            $scope.showImageDriverProfiles()
+            $scope.inventoryError = null
+            $http.get('/api/lmn/linbo4/drivers/inventory').then (resp) ->
+                $scope.inventory = resp.data
+                for profile in $scope.driverProfiles
+                    profile.clients = (c.hostname for c in $scope.inventory when profile.name in c.profiles)
+            .catch (err) ->
+                $scope.inventory = []
+                $scope.inventoryError = err.data?.message or gettext('The hardware inventory is not available.')
+        , (err) ->
+            $scope.driverProfiles = []
+            $scope.inventory = []
+            $scope.driversError = err.data?.message or gettext('Driver profiles are not available.')
+
+    # Independent of /configs and /images, so an error there does not hide the drivers.
+    $scope.loadDrivers()
+
+    $scope.showImageDriverProfiles = () ->
+        # Images and driver profiles are loaded independently, whichever comes last fills the column.
+        for image in $scope.images or []
+            image.driver_profiles = (p.name for p in $scope.driverProfiles or [] when p.image == image.name)
+
+    $scope.groupImages = (group) ->
+        # Image names used by a LINBO group, to see if a matching profile is
+        # really deployed on a client of this group.
+        for config in $scope.configs or []
+            if config.file == "start.conf.#{group}"
+                return (image.replace(/\.(qcow2|cloop)$/, '') for image in config.images)
+        return []
+
+    $scope.isDeployed = (profileName, client) ->
+        for profile in $scope.driverProfiles or []
+            if profile.name == profileName
+                return profile.image? and profile.image in $scope.groupImages(client.group)
+        return false
+
+    $scope.driverImageNames = () ->
+        # linuxmuster-tools only accepts image names without dot.
+        return (image.name for image in $scope.images or [] when image.name.indexOf('.') == -1)
+
+    $scope.openDriverProfile = (profile) ->
+        $uibModal.open(
+            templateUrl: '/lmn_linbo4:resources/partial/driver.modal.html'
+            controller: 'LMLINBO4DriverModalController'
+            resolve:
+                profile: () -> profile
+                imageNames: () -> $scope.driverImageNames()
+        ).result.catch () ->
+            # Closed without saving
+            return null
+
+    $scope.createDriverProfile = (client) ->
+        profile = {isNew: true, name: '', vendor: '', product: '', image: null}
+        if client?.dmi
+            profile.vendor = client.dmi.vendor or ''
+            profile.product = client.dmi.product or ''
+            profile.name = "#{profile.vendor}-#{profile.product}".toLowerCase()
+                .replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+/, '').substring(0, 100).replace(/[-.]+$/, '')
+        $scope.openDriverProfile(profile).then (result) ->
+            return if not result
+            created = false
+            $http.post('/api/lmn/linbo4/drivers/profiles', {name: result.name, vendor: result.vendor, product: result.product}).then () ->
+                created = true
+                if result.image
+                    return $http.post("/api/lmn/linbo4/drivers/profiles/#{result.name}/image", {image: result.image})
+            .then () ->
+                notify.success(gettext('Driver profile created'))
+            .catch (err) ->
+                if created
+                    notify.error(gettext('Driver profile created, but the image assignment failed'), err.data.message)
+                else
+                    notify.error(gettext('Failed to save the driver profile'), err.data.message)
+            .finally () ->
+                $scope.loadDrivers()
+
+    $scope.editDriverProfile = (profile) ->
+        edited = {
+            isNew: false,
+            name: profile.name,
+            vendor: profile.matchConf.vendor,
+            product: profile.matchConf.product,
+            image: profile.image,
+        }
+        $scope.openDriverProfile(edited).then (result) ->
+            return if not result
+            url = "/api/lmn/linbo4/drivers/profiles/#{profile.name}"
+            promise = $q.when()
+            matchSaved = false
+            if result.vendor != profile.matchConf.vendor or result.product != profile.matchConf.product
+                promise = promise.then () ->
+                    $http.post("#{url}/match", {vendor: result.vendor, product: result.product}).then () ->
+                        matchSaved = true
+            if (result.image or null) != (profile.image or null)
+                promise = promise.then () ->
+                    if result.image
+                        $http.post("#{url}/image", {image: result.image})
+                    else
+                        $http.delete("#{url}/image")
+            promise.then () ->
+                notify.success(gettext('Driver profile saved'))
+            .catch (err) ->
+                if matchSaved
+                    notify.error(gettext('match.conf saved, but the image assignment failed'), err.data.message)
+                else
+                    notify.error(gettext('Failed to save the driver profile'), err.data.message)
+            .finally () ->
+                $scope.loadDrivers()
+
+    $scope.unassignDriverProfile = (profile) ->
+        $http.delete("/api/lmn/linbo4/drivers/profiles/#{profile.name}/image").then () ->
+            notify.success(gettext('Image assignment removed'))
+        .catch (err) ->
+            notify.error(gettext('Failed to remove the image assignment'), err.data.message)
+        .finally () ->
+            $scope.loadDrivers()
+
+    $scope.deleteDriverProfile = (profile) ->
+        messagebox.show(
+            title: "Delete the driver profile '#{profile.name}' ?",
+            text: "This deletes the whole directory /srv/linbo/drivers/#{profile.name}, with the drivers in it. There is no undo. The profile is used by every school of this server.",
+            positive: 'Delete', negative: 'Cancel'
+        ).then () ->
+            $http.delete("/api/lmn/linbo4/drivers/profiles/#{profile.name}").then () ->
+                notify.success(gettext('Driver profile deleted'))
+            .catch (err) ->
+                notify.error(gettext('Failed to delete the driver profile'), err.data.message)
+            .finally () ->
+                $scope.loadDrivers()

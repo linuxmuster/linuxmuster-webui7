@@ -162,6 +162,10 @@ lm:linbo:configs:
 - roles: globaladministrator,schooladministrator
 - users: null
 - groups: null
+lm:linbo:drivers:
+- roles: globaladministrator,schooladministrator
+- users: null
+- groups: null
 lm:linbo:examples:
 - roles: globaladministrator,schooladministrator
 - users: null

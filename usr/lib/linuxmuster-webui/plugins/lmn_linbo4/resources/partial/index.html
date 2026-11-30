@@ -70,6 +70,7 @@
                     <th style="min-width:100px" translate>Name</th>
                     <th style="min-width:100px" translate>Differential image</th>
                     <th translate>Used in group ...</th>
+                    <th translate>Driver profiles</th>
                     <th colspan="3" translate>Actions</th>
                 </tr>
                 <tr ng:repeat="image in images">
@@ -96,6 +97,9 @@
                     </td>
                     <td>
                         <span ng:repeat="conf in image.used_in" class="label label-success" style="display:inline-block;">{{conf}}</span>
+                    </td>
+                    <td>
+                        <span ng:repeat="name in image.driver_profiles" class="label label-info" style="display:inline-block;">{{name}}</span>
                     </td>
                     <td width="1">
                         <button class="btn btn-default" ng:click="editImage(image)" ng:show="!image.error">
@@ -125,6 +129,115 @@
                     Delete selected images
                 </button>
             </floating-toolbar>
+        </uib:tab>
+        <uib:tab heading="{{'Driver profiles'|translate}}">
+            <br />
+            <div class="alert alert-danger" ng:show="driversError">
+                {{driversError}}
+            </div>
+            <div class="alert alert-info" ng:show="!driversError">
+                <span translate>Windows driver profiles in /srv/linbo/drivers. They are shared by all schools of this server. The drivers themselves are copied into the profile directory on the server.</span>
+            </div>
+            <progress-spinner ng:show="driverProfiles == null"></progress-spinner>
+            <div class="alert alert-info" ng:show="driverProfiles.length == 0 && !driversError" translate>
+                There's no driver profile on the server yet.
+            </div>
+            <table class="table" ng:show="driverProfiles.length > 0">
+                <tr>
+                    <th translate>Name</th>
+                    <th translate>Vendor</th>
+                    <th translate>Product</th>
+                    <th translate>Image</th>
+                    <th translate>Matching clients</th>
+                    <th colspan="3" translate>Actions</th>
+                </tr>
+                <tr ng:repeat="profile in driverProfiles|orderBy:'name'">
+                    <td><b>{{profile.name}}</b></td>
+                    <td><code>{{profile.matchConf.vendor}}</code></td>
+                    <td><code>{{profile.matchConf.product}}</code></td>
+                    <td>
+                        <span ng:show="profile.image" class="label label-info">{{profile.image}}</span>
+                        <i ng:show="!profile.image && !profile.error" translate>No image</i>
+                        <span ng:show="profile.error" class="label label-danger" title="{{profile.error}}">
+                            <i class="fa fa-exclamation-triangle"></i> <span translate>Invalid image.conf</span>
+                        </span>
+                    </td>
+                    <td>
+                        <span ng:show="profile.clients" title="{{profile.clients.join(', ')}}">{{profile.clients.length}}</span>
+                    </td>
+                    <td width="1">
+                        <button class="btn btn-default" ng:click="editDriverProfile(profile)" title="{{'Edit'|translate}}">
+                            <i class="fa fa-pencil"></i>
+                        </button>
+                    </td>
+                    <td width="1">
+                        <button class="btn btn-default" ng:click="unassignDriverProfile(profile)" ng:disabled="!profile.image" title="{{'Remove the image assignment'|translate}}">
+                            <i class="fa fa-unlink"></i>
+                        </button>
+                    </td>
+                    <td width="1">
+                        <button class="btn btn-default" ng:click="deleteDriverProfile(profile)" title="{{'Delete'|translate}}">
+                            <i class="fa fa-trash-o"></i>
+                        </button>
+                    </td>
+                </tr>
+            </table>
+
+            <div class="floating-toolbar-padder"></div>
+
+            <floating-toolbar ng:show="!driversError">
+                <button ng:click="createDriverProfile()" class="btn btn-lmn">
+                    <i class="fa fa-plus"></i> <span translate>Create</span>
+                </button>
+            </floating-toolbar>
+        </uib:tab>
+        <uib:tab heading="{{'Hardware inventory'|translate}}">
+            <br />
+            <div class="alert alert-danger" ng:show="driversError || inventoryError">
+                {{driversError || inventoryError}}
+            </div>
+            <div class="alert alert-info" ng:show="inventory.length == 0 && !driversError && !inventoryError" translate>
+                No client of this school has reported its hardware yet.
+            </div>
+            <progress-spinner ng:show="inventory == null"></progress-spinner>
+            <div ng:show="inventory.length > 0">
+                <input type="search" class="form-control" ng:model="inventoryFilter" placeholder="{{'Search'|translate}}" />
+                <br />
+                <table class="table">
+                    <tr>
+                        <th translate>Hostname</th>
+                        <th translate>Room</th>
+                        <th translate>Group</th>
+                        <th translate>Vendor</th>
+                        <th translate>Product</th>
+                        <th translate>Version</th>
+                        <th translate>Reported</th>
+                        <th translate>Driver profiles</th>
+                        <th translate>Actions</th>
+                    </tr>
+                    <tr ng:repeat="client in inventory|filter:inventoryFilter|orderBy:'hostname'">
+                        <td><b>{{client.hostname}}</b></td>
+                        <td>{{client.room}}</td>
+                        <td>{{client.group}}</td>
+                        <td><code ng:show="client.dmi.vendor">{{client.dmi.vendor}}</code></td>
+                        <td><code ng:show="client.dmi.product">{{client.dmi.product}}</code></td>
+                        <td>{{client.dmi.version}}</td>
+                        <td>{{client.capturedAt|date:'short'}}</td>
+                        <td>
+                            <i ng:show="!client.dmi" translate>No DMI data</i>
+                            <i ng:show="client.dmi && client.profiles.length == 0" translate>No matching profile</i>
+                            <span ng:repeat="name in client.profiles" class="label" ng:class="isDeployed(name, client) ? 'label-success' : 'label-default'" style="display:inline-block;" title="{{isDeployed(name, client) ? ('Assigned to an image of this group'|translate) : ('Not assigned to an image of this group'|translate)}}">
+                                {{name}}
+                            </span>
+                        </td>
+                        <td width="1">
+                            <button class="btn btn-default" ng:click="createDriverProfile(client)" ng:show="client.dmi.vendor && client.dmi.product" title="{{'Create a driver profile for this model'|translate}}">
+                                <i class="fa fa-plus"></i>
+                            </button>
+                        </td>
+                    </tr>
+                </table>
+            </div>
         </uib:tab>
     </uib:tabset>
 </div>

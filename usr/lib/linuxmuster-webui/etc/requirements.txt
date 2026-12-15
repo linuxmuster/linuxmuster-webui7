@@ -1,7 +1,7 @@
-aj==2.2.18
-ajenti-panel==2.2.18
+aj==2.2.19
+ajenti-panel==2.2.19
 ajenti.plugin.ace==0.32
-ajenti.plugin.core==0.117
+ajenti.plugin.core==0.118
 ajenti.plugin.dashboard==0.42
 ajenti.plugin.filesystem==0.51
 ajenti.plugin.plugins==0.55

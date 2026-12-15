@@ -1,3 +1,9 @@
+linuxmuster-webui7 (7.3.49) lmn73; urgency=medium
+
+  * Security upgrade to Ajenti 2.2.19. 
+
+ -- Arnaud Kientz <arnaud@linuxmuster.net>  Tue, 15 Dec 2026 11:48:17 +0100
+
 linuxmuster-webui7 (7.3.48) lmn73; urgency=high
 
   * [security] [lmn_session_new] Root command execution when stopping an
